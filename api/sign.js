@@ -81,18 +81,11 @@ export default async function handler(req, res) {
         }
       } else if (record.type === "doc") {
         if (!record.attachmentUploaded) {
-          // Stash the image bytes so /api/signature-image can serve them to Google.
-          record.signatureData = signature;
-          await record.save();
-
-          const base =
-            process.env.PUBLIC_BASE_URL ||
-            `${req.headers["x-forwarded-proto"] || "https"}://${
-              req.headers["x-forwarded-host"] || req.headers.host
-            }`;
-          const imageUrl = `${base}/api/signature-image?k=${encodeURIComponent(key)}`;
-
-          const pdfBuffer = await renderSignedPdf({ docId: record.docId, imageUrl });
+          const buffer = dataUrlToBuffer(signature);
+          const pdfBuffer = await renderSignedPdf({
+            docId: record.docId,
+            signatureBuffer: buffer,
+          });
 
           await uploadJobAttachment(record.jobUUID, {
             buffer: pdfBuffer,
@@ -102,7 +95,6 @@ export default async function handler(req, res) {
           });
 
           record.attachmentUploaded = true;
-          record.signatureData = undefined; // drop transient bytes
           await record.save();
         }
       } else {
@@ -112,7 +104,6 @@ export default async function handler(req, res) {
       // ---- Success ----
       record.signatureStatus = "done";
       record.signedAt = new Date();
-      record.signatureData = undefined;
       await record.save();
 
       return res.status(200).json({ success: true });
